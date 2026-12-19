@@ -2,31 +2,47 @@ import { MODULE_ID, isValidLevelRange, localize } from "./module-config.mjs";
 
 export const FLAG_KEY = "macros";
 
-export function getMacroUuids(activity) {
-  const stored = activity?.flags?.[MODULE_ID]?.[FLAG_KEY];
-  if ( !Array.isArray(stored) ) return [];
-  return stored.filter(uuid => typeof uuid === "string" && uuid.length);
+function validateMacroEntries(entries) {
+  if ( entries.some(entry => typeof entry?.id !== "string" || !entry.id
+    || typeof entry.uuid !== "string" || !entry.uuid)
+    || new Set(entries.map(entry => entry.id)).size !== entries.length ) {
+    throw new Error(localize("ADVANCED_ACTIVITIES.MacroEntriesInvalid"));
+  }
+  return entries;
 }
 
-export async function setMacroUuids(activity, uuids) {
-  const settings = getMacroSettings(activity).filter(setting => uuids.includes(setting.uuid));
+export function getMacroEntries(activity) {
+  const stored = activity?.flags?.[MODULE_ID]?.[FLAG_KEY] ?? [];
+  if ( !Array.isArray(stored) ) throw new Error(localize("ADVANCED_ACTIVITIES.MacroEntriesInvalid"));
+  return foundry.utils.deepClone(validateMacroEntries(stored));
+}
+
+export async function setMacroEntries(activity, entries) {
+  validateMacroEntries(entries);
+  const ids = new Set(entries.map(entry => entry.id));
+  const settings = getMacroSettings(activity).filter(setting => ids.has(setting.id));
   await activity.update({
-    [`flags.${MODULE_ID}.${FLAG_KEY}`]: uuids,
+    [`flags.${MODULE_ID}.${FLAG_KEY}`]: entries,
     [`flags.${MODULE_ID}.macroSettings`]: settings
   });
 }
 
 export function getMacroSettings(activity) {
   const settings = activity?.flags?.[MODULE_ID]?.macroSettings ?? [];
-  if ( !Array.isArray(settings) || settings.some(setting => !setting || typeof setting.uuid !== "string"
+  if ( !Array.isArray(settings) || settings.some(setting => !setting || typeof setting.id !== "string"
+    || typeof setting.uuid !== "string"
     || !setting.level || typeof setting.level !== "object") ) {
     throw new Error(localize("ADVANCED_ACTIVITIES.LevelInvalid"));
   }
   return settings;
 }
 
-export function getMacroLevel(activity, uuid) {
-  const level = getMacroSettings(activity).find(setting => setting.uuid === uuid)?.level ?? {};
+function findMacroSetting(activity, entry) {
+  return getMacroSettings(activity).find(setting => setting.id === entry.id);
+}
+
+export function getMacroLevel(activity, entry) {
+  const level = findMacroSetting(activity, entry)?.level ?? {};
   const { min = null, max = null } = level;
   if ( !isValidLevelRange({ min, max }) ) {
     throw new Error(localize("ADVANCED_ACTIVITIES.LevelInvalid"));
@@ -36,30 +52,29 @@ export function getMacroLevel(activity, uuid) {
 
 export const RUN_MODES = Object.freeze(["manual", "before", "after"]);
 
-export function getMacroRunMode(activity, uuid) {
-  const setting = getMacroSettings(activity).find(entry => entry.uuid === uuid);
-  if ( RUN_MODES.includes(setting?.run) ) return setting.run;
-  // Settings saved before run modes existed used a boolean autoRun flag.
-  return setting?.autoRun === true ? "after" : "manual";
+export function getMacroRunMode(activity, entry) {
+  const setting = findMacroSetting(activity, entry);
+  return RUN_MODES.includes(setting?.run) ? setting.run : "manual";
 }
 
-export async function updateMacroSetting(activity, uuid, changes) {
-  const current = getMacroSettings(activity).find(setting => setting.uuid === uuid);
+export async function updateMacroSetting(activity, entry, changes) {
+  const current = findMacroSetting(activity, entry);
   const setting = {
-    uuid,
+    id: entry.id,
+    uuid: entry.uuid,
     level: { min: current?.level?.min ?? null, max: current?.level?.max ?? null },
-    run: getMacroRunMode(activity, uuid),
+    run: getMacroRunMode(activity, entry),
     ...changes
   };
   if ( !isValidLevelRange(setting.level) ) throw new Error(localize("ADVANCED_ACTIVITIES.LevelInvalid"));
   if ( !RUN_MODES.includes(setting.run) ) setting.run = "manual";
-  const settings = getMacroSettings(activity).filter(entry => entry.uuid !== uuid);
+  const settings = getMacroSettings(activity).filter(saved => saved.id !== entry.id);
   if ( setting.level.min !== null || setting.level.max !== null || setting.run !== "manual" ) settings.push(setting);
   await activity.update({ [`flags.${MODULE_ID}.macroSettings`]: settings });
 }
 
-export function isMacroLevelEligible(activity, uuid) {
-  const { min, max } = getMacroLevel(activity, uuid);
+export function isMacroLevelEligible(activity, entry) {
+  const { min, max } = getMacroLevel(activity, entry);
   if ( min === null && max === null ) return true;
   const level = activity?.relevantLevel;
   if ( !Number.isFinite(level) ) throw new Error(localize("ADVANCED_ACTIVITIES.LevelUnavailable"));

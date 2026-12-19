@@ -216,9 +216,8 @@ async function renderGrantItems(app, html) {
   const token = (renderedApplications.get(app) ?? 0) + 1;
   renderedApplications.set(app, token);
   const activity = app.activity;
-  const rows = await Promise.all(activity.grant.items.map(async (entry, index) => ({
+  const rows = await Promise.all(activity.grant.items.map(async entry => ({
     entry: foundry.utils.deepClone(entry.toObject?.() ?? entry),
-    index,
     item: await fromUuid(entry.uuid).catch(() => null)
   })));
   if ( renderedApplications.get(app) !== token || !list.isConnected ) return;
@@ -234,8 +233,6 @@ async function renderGrantItems(app, html) {
   for ( const row of rows ) {
     const li = document.createElement("li");
     li.className = "grant-item-row";
-    li.dataset.index = String(row.index);
-    li.dataset.uuid = row.entry.uuid;
     const details = document.createElement("div");
     details.className = "details flexrow";
     details.append(createDocumentIcon(row.item, "Item"));

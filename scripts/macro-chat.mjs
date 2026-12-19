@@ -1,7 +1,7 @@
 import { createDocumentIcon, MODULE_ID, localize, TIMING_FLAG_KEY } from "./module-config.mjs";
 import {
-  FLAG_KEY, getMacroRunMode, getMacroUuids, isMacroLevelEligible, renderMacroTooltip, reportMacroError, resolveMacro,
-  resolveMacroTarget
+  FLAG_KEY, getMacroEntries, getMacroRunMode, isMacroLevelEligible, renderMacroTooltip, reportMacroError,
+  resolveMacro, resolveMacroTarget
 } from "./macro-config.mjs";
 
 const MACRO_APPLICATION_TAG = "advanced-activities-macro-application";
@@ -27,22 +27,22 @@ function registerMacroTargetContext() {
   patchedMessageModels.add(cls);
 }
 
-function partitionMacroUuids(activity) {
+function partitionMacroEntries(activity) {
   const modes = { manual: [], before: [], after: [] };
-  for ( const uuid of getMacroUuids(activity) ) {
+  for ( const entry of getMacroEntries(activity) ) {
     let mode = "manual";
     try {
-      mode = getMacroRunMode(activity, uuid);
+      mode = getMacroRunMode(activity, entry);
     } catch (error) {
       reportMacroError(error);
     }
-    modes[mode].push(uuid);
+    modes[mode].push(entry);
   }
   return modes;
 }
 
 export function onPreUseActivity(activity, usageConfig, dialogConfig, messageConfig) {
-  const { manual } = partitionMacroUuids(activity);
+  const { manual } = partitionMacroEntries(activity);
   if ( !manual.length ) return;
   foundry.utils.setProperty(messageConfig.data, `flags.${MODULE_ID}.${FLAG_KEY}`, manual);
 }
@@ -73,7 +73,7 @@ async function resolveUsageTargets(activity, results) {
 }
 
 export function onPostUseActivity(activity, usageConfig, results) {
-  const { after } = partitionMacroUuids(activity);
+  const { after } = partitionMacroEntries(activity);
   if ( !after.length ) return;
   // Deferred so dnd5e can start the activity's subsequent actions before the macros run.
   Promise.resolve().then(async () => {
@@ -87,15 +87,15 @@ export function onPostUseActivity(activity, usageConfig, results) {
  * @returns {Promise<boolean>}  Whether the activity may continue.
  */
 export async function runBeforeUseMacros(activity, [usageConfig = {}, dialogConfig = {}, messageConfig = {}] = []) {
-  const { before } = partitionMacroUuids(activity);
+  const { before } = partitionMacroEntries(activity);
   if ( !before.length ) return true;
   const targets = await resolveUsageTargets(activity, null);
   const scope = { ...buildMacroScope(activity, targets), usageConfig, dialogConfig, messageConfig, results: null };
-  for ( const uuid of before ) {
+  for ( const entry of before ) {
     let macro;
     try {
-      if ( !isMacroLevelEligible(activity, uuid) ) continue;
-      macro = await resolveMacro(uuid);
+      if ( !isMacroLevelEligible(activity, entry) ) continue;
+      macro = await resolveMacro(entry.uuid);
     } catch (error) {
       reportMacroError(error);
       return false;
@@ -133,15 +133,16 @@ function shouldCollapseMacroTray(message) {
 
 function onRenderChatMessage(message, html) {
   if ( message.getFlag(MODULE_ID, TIMING_FLAG_KEY) ) return;
-  const uuids = message.getFlag(MODULE_ID, FLAG_KEY);
-  if ( !Array.isArray(uuids) || !uuids.length || html.querySelector(MACRO_APPLICATION_TAG) ) return;
+  const entries = message.getFlag(MODULE_ID, FLAG_KEY);
+  if ( !Array.isArray(entries) || !entries.length || html.querySelector(MACRO_APPLICATION_TAG) ) return;
 
   const application = document.createElement(MACRO_APPLICATION_TAG);
   application.classList.add("dnd5e2");
   application.chatMessage = message;
-  for ( const uuid of uuids ) {
+  for ( const entry of entries ) {
     const option = document.createElement("option");
-    option.value = uuid;
+    option.value = entry.uuid;
+    option.dataset.id = entry.id;
     application.append(option);
   }
   application.toggleAttribute("open", !shouldCollapseMacroTray(message));
@@ -164,13 +165,15 @@ function registerMacroApplicationElement() {
 
   class MacroApplicationElement extends Base {
     macros = [];
-    macroUuids = [];
+    macroEntries = [];
     macroOptions = new Map();
 
     connectedCallback() {
       this.chatMessage ??= game.messages.get(this.closest("[data-message-id]")?.dataset.messageId);
       if ( !this.chatMessage || this.querySelector(".macros-tray") ) return;
-      this.macroUuids = Array.from(this.querySelectorAll("option")).map(option => option.value);
+      this.macroEntries = Array.from(this.querySelectorAll("option")).map(option => ({
+        id: option.dataset.id, uuid: option.value
+      }));
 
       const div = document.createElement("div");
       div.classList.add("card-tray", "effects-tray", "macros-tray", "collapsible");
@@ -203,10 +206,10 @@ function registerMacroApplicationElement() {
 
     async resolveMacros() {
       const activity = this.chatMessage.getAssociatedActivity({ scaled: true });
-      const macros = await Promise.all(this.macroUuids.map(async uuid => {
+      const macros = await Promise.all(this.macroEntries.map(async entry => {
         try {
-          const macro = await resolveMacro(uuid);
-          return macro && isMacroLevelEligible(activity, uuid) ? macro : null;
+          const macro = await resolveMacro(entry.uuid);
+          return macro && isMacroLevelEligible(activity, entry) ? { ...entry, macro } : null;
         } catch (error) {
           reportMacroError(error);
           return null;
@@ -217,22 +220,24 @@ function registerMacroApplicationElement() {
         this.remove();
         return;
       }
-      this.macroOptions.set(this.macros[0].uuid, true);
+      this.macroOptions.set(this.macros[0].id, true);
       await this.buildMacrosList();
     }
 
     async buildMacrosList() {
-      for ( const macro of this.macros ) {
+      for ( const entry of this.macros ) {
+        const { macro } = entry;
         const li = document.createElement("li");
         li.classList.add("effect", "macro");
         Object.assign(li.dataset, {
+          id: entry.id,
           uuid: macro.uuid,
           tooltipClass: "dnd5e2 dnd5e-tooltip effect-tooltip document-tooltip",
           tooltipDirection: "LEFT"
         });
         li.dataset.tooltipHtml = await renderMacroTooltip(macro);
         li.innerHTML = `
-          <button type="button" class="unbutton" aria-pressed="${this.macroChecked(macro.uuid)}">
+          <button type="button" class="unbutton" aria-pressed="${this.macroChecked(entry.id)}">
             <span class="title"></span>
             <span class="pip" inert></span>
           </button>
@@ -243,20 +248,20 @@ function registerMacroApplicationElement() {
       }
     }
 
-    macroChecked(uuid) {
-      return this.macroOptions.get(uuid) ?? false;
+    macroChecked(id) {
+      return this.macroOptions.get(id) ?? false;
     }
 
     onCheckMacro(event) {
-      const macro = event.target.closest(".macro[data-uuid]");
+      const macro = event.target.closest(".macro[data-id]");
       if ( !macro ) return;
       event.stopPropagation();
-      const { uuid } = macro.dataset;
-      const checked = this.macroOptions.get(uuid);
+      const { id } = macro.dataset;
+      const checked = this.macroOptions.get(id);
       if ( !event.shiftKey ) this.macroOptions.clear();
-      this.macroOptions.set(uuid, event.shiftKey ? !checked : true);
-      this.querySelectorAll(".macro[data-uuid]").forEach(element => {
-        element.querySelector("button").ariaPressed = `${this.macroChecked(element.dataset.uuid)}`;
+      this.macroOptions.set(id, event.shiftKey ? !checked : true);
+      this.querySelectorAll(".macro[data-id]").forEach(element => {
+        element.querySelector("button").ariaPressed = `${this.macroChecked(element.dataset.id)}`;
       });
     }
 
@@ -293,8 +298,8 @@ function registerMacroApplicationElement() {
         return;
       }
 
-      const uuids = this.macros.filter(macro => this.macroChecked(macro.uuid)).map(macro => macro.uuid);
-      await executeMacros(activity, uuids, null, { message: this.chatMessage }, targets);
+      const entries = this.macros.filter(entry => this.macroChecked(entry.id));
+      await executeMacros(activity, entries, null, { message: this.chatMessage }, targets);
       if ( game.settings.get("dnd5e", "autoCollapseChatTrays") !== "manual" ) this.open = false;
     }
   }
@@ -315,25 +320,25 @@ function buildMacroScope(activity, targets = []) {
   };
 }
 
-async function executeMacros(activity, uuids, usageConfig, results, targets = []) {
+async function executeMacros(activity, entries, usageConfig, results, targets = []) {
   const scope = buildMacroScope(activity, targets);
 
-  for ( const uuid of uuids ) {
+  for ( const entry of entries ) {
     try {
-      if ( !isMacroLevelEligible(activity, uuid) ) continue;
+      if ( !isMacroLevelEligible(activity, entry) ) continue;
     } catch (error) {
       reportMacroError(error);
       continue;
     }
     let macro = null;
     try {
-      macro = await resolveMacro(uuid);
+      macro = await resolveMacro(entry.uuid);
     } catch {
       macro = null;
     }
 
     if ( !macro ) {
-      console.warn(`${MODULE_ID} | Could not resolve macro "${uuid}" for activity "${activity.name}".`);
+      console.warn(`${MODULE_ID} | Could not resolve macro "${entry.uuid}" for activity "${activity.name}".`);
       continue;
     }
 

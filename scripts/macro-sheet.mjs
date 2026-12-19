@@ -2,8 +2,8 @@ import {
   MODULE_ID, createDocumentIcon, createLevelRangeGroup, createSettingsTray, getDragEventData, localize
 } from "./module-config.mjs";
 import {
-  getMacroLevel, getMacroRunMode, getMacroUuids, renderMacroTooltip, reportMacroError,
-  resolveMacro, RUN_MODES, setMacroUuids, updateMacroSetting
+  getMacroEntries, getMacroLevel, getMacroRunMode, renderMacroTooltip, reportMacroError,
+  resolveMacro, RUN_MODES, setMacroEntries, updateMacroSetting
 } from "./macro-config.mjs";
 
 const SECTION_CLASS = "advanced-activities-macros";
@@ -140,11 +140,11 @@ function buildTabSection(editable) {
 }
 
 async function populateMacroList(app, activity, section, editable, token) {
-  const uuids = getMacroUuids(activity);
+  const entries = getMacroEntries(activity);
   if ( !expandedMacroSettings.has(app) ) expandedMacroSettings.set(app, new Set());
   const expanded = expandedMacroSettings.get(app);
-  const rows = uuids.length
-    ? await Promise.all(uuids.map((uuid, index) => buildMacroRow(activity, uuid, index, editable, expanded)))
+  const rows = entries.length
+    ? await Promise.all(entries.map(entry => buildMacroRow(activity, entry, editable, expanded)))
     : [];
   if ( (renderTokens.get(app) !== token) || !section.isConnected ) return;
 
@@ -164,18 +164,17 @@ async function populateMacroList(app, activity, section, editable, token) {
   if ( editable ) activateRowListeners(activity, list);
 }
 
-async function buildMacroRow(activity, uuid, index, editable, expanded) {
+async function buildMacroRow(activity, entry, editable, expanded) {
   let macro = null;
   try {
-    macro = await resolveMacro(uuid);
+    macro = await resolveMacro(entry.uuid);
   } catch {
     macro = null;
   }
 
   const li = document.createElement("li");
   li.classList.add("macro-row");
-  li.dataset.index = String(index);
-  li.dataset.uuid = uuid;
+  li.dataset.id = entry.id;
 
   const details = document.createElement("div");
   details.className = "details flexrow";
@@ -192,7 +191,7 @@ async function buildMacroRow(activity, uuid, index, editable, expanded) {
     grip.toggleAttribute("inert", true);
     handle.append(grip);
     const controls = document.createElement("div");
-    controls.className = "list-controls flexrow macro-drag-controls";
+    controls.className = "list-controls flexrow";
     controls.append(handle);
     details.append(controls);
   }
@@ -234,13 +233,13 @@ async function buildMacroRow(activity, uuid, index, editable, expanded) {
   }
 
   li.append(details);
-  li.append(buildMacroSettings(activity, uuid, editable, expanded));
+  li.append(buildMacroSettings(activity, entry, editable, expanded));
   return li;
 }
 
-function buildMacroSettings(activity, uuid, editable, expanded = new Set()) {
-  const level = getMacroLevel(activity, uuid);
-  const { tray, wrapper } = createSettingsTray(uuid, expanded);
+function buildMacroSettings(activity, entry, editable, expanded = new Set()) {
+  const level = getMacroLevel(activity, entry);
+  const { tray, wrapper } = createSettingsTray(entry.id, expanded);
   const { group, inputs } = createLevelRangeGroup(level, "ADVANCED_ACTIVITIES.LevelHint", editable);
   wrapper.append(group);
   for ( const input of inputs ) {
@@ -248,20 +247,20 @@ function buildMacroSettings(activity, uuid, editable, expanded = new Set()) {
       event.stopPropagation();
       const [min, max] = inputs.map(field => field.value === "" ? null : Number(field.value));
       try {
-        await updateMacroSetting(activity, uuid, { level: { min, max } });
+        await updateMacroSetting(activity, entry, { level: { min, max } });
       } catch (error) {
-        const saved = getMacroLevel(activity, uuid);
+        const saved = getMacroLevel(activity, entry);
         inputs[0].value = saved.min ?? "";
         inputs[1].value = saved.max ?? "";
         reportMacroError(error);
       }
     });
   }
-  wrapper.append(buildRunModeGroup(activity, uuid, editable));
+  wrapper.append(buildRunModeGroup(activity, entry, editable));
   return tray;
 }
 
-function buildRunModeGroup(activity, uuid, editable) {
+function buildRunModeGroup(activity, entry, editable) {
   const group = document.createElement("div");
   group.className = "form-group";
   const id = `macro-run-mode-${foundry.utils.randomID()}`;
@@ -273,7 +272,7 @@ function buildRunModeGroup(activity, uuid, editable) {
   const select = document.createElement("select");
   select.id = id;
   select.disabled = !editable;
-  const current = getMacroRunMode(activity, uuid);
+  const current = getMacroRunMode(activity, entry);
   for ( const mode of RUN_MODES ) {
     const option = document.createElement("option");
     option.value = mode;
@@ -284,9 +283,9 @@ function buildRunModeGroup(activity, uuid, editable) {
   select.addEventListener("change", async event => {
     event.stopPropagation();
     try {
-      await updateMacroSetting(activity, uuid, { run: select.value });
+      await updateMacroSetting(activity, entry, { run: select.value });
     } catch (error) {
-      select.value = getMacroRunMode(activity, uuid);
+      select.value = getMacroRunMode(activity, entry);
       reportMacroError(error);
     }
   });
@@ -300,16 +299,16 @@ function activateRowListeners(activity, list) {
     button.addEventListener("click", event => {
       event.preventDefault();
       event.stopPropagation();
-      const index = Number(button.closest(".macro-row")?.dataset.index);
-      if ( !Number.isInteger(index) ) return;
-      const uuids = getMacroUuids(activity);
-      if ( index < 0 || index >= uuids.length ) return;
-      uuids.splice(index, 1);
-      setMacroUuids(activity, uuids).catch(reportMacroError);
+      const id = button.closest(".macro-row")?.dataset.id;
+      const entries = getMacroEntries(activity);
+      const index = entries.findIndex(entry => entry.id === id);
+      if ( index < 0 ) return;
+      entries.splice(index, 1);
+      setMacroEntries(activity, entries).catch(reportMacroError);
     });
   }
 
-  let draggedUuid = null;
+  let draggedId = null;
   const clearDropTargets = () => {
     list.querySelectorAll(".macro-row.drop-before, .macro-row.drop-after").forEach(row => {
       row.classList.remove("drop-before", "drop-after");
@@ -319,7 +318,7 @@ function activateRowListeners(activity, list) {
     clearDropTargets();
     list.querySelector(".macro-row.dragging")?.classList.remove("dragging");
     list.classList.remove("dragging-macro");
-    draggedUuid = null;
+    draggedId = null;
   };
   const targetPlacement = (row, clientY) => {
     const bounds = row.getBoundingClientRect();
@@ -329,11 +328,11 @@ function activateRowListeners(activity, list) {
   list.addEventListener("dragstart", event => {
     const handle = event.target.closest?.(".macro-drag-handle");
     const row = handle?.closest(".macro-row");
-    if ( !row?.dataset.uuid || !event.dataTransfer ) return;
+    if ( !row?.dataset.id || !event.dataTransfer ) return;
     event.stopPropagation();
-    draggedUuid = row.dataset.uuid;
+    draggedId = row.dataset.id;
     event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("text/plain", draggedUuid);
+    event.dataTransfer.setData("text/plain", draggedId);
     event.dataTransfer.setDragImage(row, 12, row.offsetHeight / 2);
     row.classList.add("dragging");
     list.classList.add("dragging-macro");
@@ -341,7 +340,7 @@ function activateRowListeners(activity, list) {
 
   list.addEventListener("dragover", event => {
     const row = event.target.closest?.(".macro-row");
-    if ( !draggedUuid || !row || row.dataset.uuid === draggedUuid ) {
+    if ( !draggedId || !row || row.dataset.id === draggedId ) {
       clearDropTargets();
       return;
     }
@@ -354,23 +353,23 @@ function activateRowListeners(activity, list) {
 
   list.addEventListener("drop", event => {
     const row = event.target.closest?.(".macro-row");
-    if ( !draggedUuid || !row || row.dataset.uuid === draggedUuid ) return;
+    if ( !draggedId || !row || row.dataset.id === draggedId ) return;
     event.preventDefault();
     event.stopPropagation();
 
-    const sourceUuid = draggedUuid;
-    const targetUuid = row.dataset.uuid;
+    const sourceId = draggedId;
+    const targetId = row.dataset.id;
     const placement = targetPlacement(row, event.clientY);
     clearDragState();
 
-    const uuids = getMacroUuids(activity);
-    const sourceIndex = uuids.indexOf(sourceUuid);
-    if ( sourceIndex < 0 || !targetUuid ) return;
-    uuids.splice(sourceIndex, 1);
-    const targetIndex = uuids.indexOf(targetUuid);
+    const entries = getMacroEntries(activity);
+    const sourceIndex = entries.findIndex(entry => entry.id === sourceId);
+    if ( sourceIndex < 0 || !targetId ) return;
+    const [source] = entries.splice(sourceIndex, 1);
+    const targetIndex = entries.findIndex(entry => entry.id === targetId);
     if ( targetIndex < 0 ) return;
-    uuids.splice(targetIndex + (placement === "after" ? 1 : 0), 0, sourceUuid);
-    setMacroUuids(activity, uuids).catch(reportMacroError);
+    entries.splice(targetIndex + (placement === "after" ? 1 : 0), 0, source);
+    setMacroEntries(activity, entries).catch(reportMacroError);
   });
 
   list.addEventListener("dragend", clearDragState);
@@ -420,12 +419,7 @@ async function handleMacroDrop(activity, event) {
     return;
   }
 
-  const uuids = getMacroUuids(activity);
-  if ( uuids.includes(macro.uuid) ) {
-    ui.notifications?.warn(localize("ADVANCED_ACTIVITIES.WarnDuplicate"));
-    return;
-  }
-
-  uuids.push(macro.uuid);
-  await setMacroUuids(activity, uuids);
+  const entries = getMacroEntries(activity);
+  entries.push({ id: foundry.utils.randomID(), uuid: macro.uuid });
+  await setMacroEntries(activity, entries);
 }
