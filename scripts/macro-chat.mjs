@@ -1,4 +1,4 @@
-import { MODULE_ID, localize, TIMING_FLAG_KEY } from "./module-config.mjs";
+import { createDocumentIcon, MODULE_ID, localize, TIMING_FLAG_KEY } from "./module-config.mjs";
 import {
   FLAG_KEY, getMacroRunMode, getMacroUuids, isMacroLevelEligible, renderMacroTooltip, reportMacroError, resolveMacro,
   resolveMacroTarget
@@ -233,15 +233,11 @@ function registerMacroApplicationElement() {
         li.dataset.tooltipHtml = await renderMacroTooltip(macro);
         li.innerHTML = `
           <button type="button" class="unbutton" aria-pressed="${this.macroChecked(macro.uuid)}">
-            <img class="gold-icon">
             <span class="title"></span>
             <span class="pip" inert></span>
           </button>
         `;
-        Object.assign(li.querySelector(".gold-icon"), {
-          alt: macro.name,
-          src: macro.img || "icons/svg/dice-target.svg"
-        });
+        li.querySelector("button").prepend(createDocumentIcon(macro, "Macro"));
         li.querySelector(".title").append(macro.name);
         this.effectsList.append(li);
       }

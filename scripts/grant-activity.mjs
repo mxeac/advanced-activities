@@ -1,11 +1,12 @@
-import { createLevelRangeGroup, createSettingsTray, isValidLevelRange, localize, MODULE_ID } from "./module-config.mjs";
-import { getTextEditor } from "./macro-config.mjs";
+import {
+  createDocumentIcon, createLevelRangeGroup, createSettingsTray, getDragEventData, isValidLevelRange, localize,
+  MODULE_ID
+} from "./module-config.mjs";
 import { prepareGrantExpiration } from "./grant-expiration.mjs";
 
 const GRANT_TEMPLATE = `modules/${MODULE_ID}/templates/activity/grant.hbs`;
 const GRANT_ICON = `modules/${MODULE_ID}/assets/svg/present.svg`;
 const MAX_GRANT_QUANTITY = 1000;
-export const GRANT_SOURCE_FLAG = "grantSource";
 const renderedApplications = new WeakMap();
 const expandedGrantSettings = new WeakMap();
 const boundDropAreas = new WeakSet();
@@ -80,22 +81,6 @@ function copyGrantRiders(activity, grant, sourceItem, itemData) {
 
   for ( const id of grant.riders?.effect ?? [] ) copyEffect(id);
   if ( effectData.length ) itemData.effects = [...(itemData.effects ?? []), ...effectData];
-}
-
-function createItemIcon(item) {
-  const img = item?.img || "icons/svg/item-bag.svg";
-  if ( img.toLowerCase().endsWith(".svg") && customElements.get("dnd5e-icon") ) {
-    const icon = document.createElement("dnd5e-icon");
-    icon.classList.add("gold-icon");
-    icon.setAttribute("src", img);
-    icon.setAttribute("alt", item?.name ?? "");
-    return icon;
-  }
-  const icon = document.createElement("img");
-  icon.className = "gold-icon";
-  icon.src = img;
-  icon.alt = item?.name ?? "";
-  return icon;
 }
 
 function createGrantSettings(app, entry, item, expanded) {
@@ -253,7 +238,7 @@ async function renderGrantItems(app, html) {
     li.dataset.uuid = row.entry.uuid;
     const details = document.createElement("div");
     details.className = "details flexrow";
-    details.append(createItemIcon(row.item));
+    details.append(createDocumentIcon(row.item, "Item"));
 
     if ( row.item ) {
       const anchor = row.item.toAnchor();
@@ -302,7 +287,7 @@ async function handleGrantDrop(app, event) {
   if ( app.isEditable === false ) return;
   let data;
   try {
-    data = getTextEditor().getDragEventData(event);
+    data = getDragEventData(event);
   } catch {
     data = null;
   }
@@ -314,7 +299,6 @@ async function handleGrantDrop(app, event) {
   const items = grantItems(activity);
   if ( items.some(entry => entry.uuid === uuid) ) return;
   items.push({
-    _id: foundry.utils.randomID(),
     uuid,
     quantity: "",
     level: { min: null, max: null },
@@ -454,11 +438,6 @@ export function registerGrantActivity() {
               const data = copy.toObject();
               if ( isStackable ) data.system.quantity = quantity;
               copyGrantRiders(this, grant, item, data);
-              foundry.utils.setProperty(data, `flags.${MODULE_ID}.${GRANT_SOURCE_FLAG}`, {
-                actorUuid: this.item.actor?.uuid ?? null,
-                itemUuid: this.item.uuid,
-                activityId: this.id
-              });
               prepareGrantExpiration(this, results, actor, data);
               copy.updateSource(data);
               return copy;

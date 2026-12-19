@@ -1,30 +1,52 @@
-.advanced-activities-macros .macros-list .macro-row .details {
-  align-items: stretch;
+.advanced-activities-macros .macros-list .macro-drag-handle {
+  cursor: grab;
 }
 
-.advanced-activities-macros .macros-list .content-link {
+.advanced-activities-macros .macros-list .macro-drag-handle:active {
+  cursor: grabbing;
+}
+
+.advanced-activities-macros .macros-list .macro-row {
+  position: relative;
+}
+
+.advanced-activities-macros .macros-list.dragging-macro .macro-row.dragging {
+  opacity: 0.45;
+}
+
+.advanced-activities-macros .macros-list .macro-row.drop-before::before,
+.advanced-activities-macros .macros-list .macro-row.drop-after::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  border-block-start: 2px solid var(--dnd5e-color-gold, currentColor);
+  pointer-events: none;
+}
+
+.advanced-activities-macros .macros-list .macro-row.drop-before::before {
+  inset-block-start: -1px;
+}
+
+.advanced-activities-macros .macros-list .macro-row.drop-after::after {
+  inset-block-end: -1px;
+}
+
+.advanced-activities-macros .macros-list .content-link,
+.advanced-activities-macros .macros-list .macro-missing,
+.advanced-activities-grants .grant-items-list .content-link,
+.advanced-activities-grants .grant-items-list .grant-item-missing {
   flex: 1;
-  display: block;
-  align-content: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: normal;
 }
 
 .advanced-activities-macros .macros-list .macro-missing {
-  flex: 1;
-  align-content: center;
   font-style: italic;
   color: var(--color-text-secondary);
 }
 
-.advanced-activities-macros .macros-list .gold-icon {
-  --icon-size: 24px;
-  --icon-fill: var(--activity-icon-color);
-  flex: 0 0 24px;
-  width: 24px;
-  height: 24px;
-  border-width: 1px;
+.advanced-activities-macros .macros-list .gold-icon,
+.advanced-activities-grants .grant-items-list .gold-icon {
+  inline-size: var(--icon-size);
 }
 
 .advanced-activities-macros .macros-list > li.empty {
@@ -43,32 +65,9 @@
   border-color: var(--dnd5e-color-gold, currentColor);
 }
 
-.advanced-activities-grants .grant-items-list .details {
-  align-items: stretch;
-}
-
-.advanced-activities-grants .grant-items-list .content-link,
-.advanced-activities-grants .grant-items-list .grant-item-missing {
-  flex: 1;
-  display: block;
-  align-content: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: normal;
-}
-
 .advanced-activities-grants .grant-items-list .grant-item-missing {
   font-style: italic;
   color: var(--color-text-secondary);
-}
-
-.advanced-activities-grants .grant-items-list .gold-icon {
-  --icon-size: 24px;
-  --icon-fill: var(--activity-icon-color);
-  flex: 0 0 24px;
-  width: 24px;
-  height: 24px;
-  border-width: 1px;
 }
 
 .advanced-activities-grants .grant-items-list > li.empty {

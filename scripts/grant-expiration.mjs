@@ -14,12 +14,23 @@ function matchesCoreExpiry(item, expiry, event, context) {
   return true;
 }
 
-const REST_EXPIRIES = new Set(["shortRest", "longRest"]);
 const TIME_UNITS = new Set(CONST.ACTIVE_EFFECT_TIME_DURATION_UNITS);
-const COMBAT_UNITS = new Set(["rounds", "turns"]);
-const PSEUDO_EXPIRIES = new Set(["sourceStart", "targetStart", "sourceEnd", "targetEnd"]);
 const CORE_EXPIRIES = new Set(CONST.ACTIVE_EFFECT_EXPIRY_EVENTS);
 const deletingItems = new Set();
+
+function getRestExpiries() {
+  return new Set(Object.keys(CONFIG.DND5E.expiryEvents ?? {}));
+}
+
+function getCombatUnits() {
+  return new Set(Object.entries(CONFIG.DND5E.timeUnits ?? {})
+    .filter(([, config]) => config.combat)
+    .map(([unit]) => `${unit}s`));
+}
+
+function getPseudoExpiries() {
+  return new Set(Object.keys(CONFIG.DND5E.pseudoExpiryEvents ?? {}));
+}
 
 function concentrationEffect(activity, results) {
   const id = results?.message?.system?.concentration ?? results?.message?.data?.system?.concentration;
@@ -56,7 +67,7 @@ function getCombatStart(actor) {
 export function prepareGrantExpiration(activity, results, targetActor, itemData) {
   const duration = activity.duration?.getEffectData?.() ?? {};
   const expiry = typeof duration.expiry === "string" ? duration.expiry : null;
-  const restExpiry = REST_EXPIRIES.has(expiry) ? expiry : null;
+  const restExpiry = getRestExpiries().has(expiry) ? expiry : null;
   const value = Number.isFinite(duration.value) ? duration.value : null;
   const units = typeof duration.units === "string" ? duration.units : null;
   const startedAt = game.time.worldTime;
@@ -68,8 +79,8 @@ export function prepareGrantExpiration(activity, results, targetActor, itemData)
     const seconds = durationSeconds(value, units);
     if ( seconds !== null ) expiresAt = startedAt + seconds;
   }
-  else if ( (value !== null) && COMBAT_UNITS.has(units) ) {
-    timeUnitSeconds = CONFIG.time[`${units.replace(/s$/, "")}Time`] || null;
+  else if ( (value !== null) && getCombatUnits().has(units) ) {
+    timeUnitSeconds = dnd5e.utils.convertTime(1, units.replace(/s$/, ""), { to: "second" }).value;
     if ( Number.isFinite(timeUnitSeconds) ) expiresAt = startedAt + (value * timeUnitSeconds);
     combatStart = getCombatStart(targetActor);
   }
@@ -123,7 +134,7 @@ function itemExpired(item, data, event, context) {
 
   const rule = data.duration;
   if ( !rule ) return false;
-  if ( PSEUDO_EXPIRIES.has(rule.expiry) ) {
+  if ( getPseudoExpiries().has(rule.expiry) ) {
     if ( event === "updateWorldTime" ) {
       if ( item.actor?.inCombat ) return false;
     }
@@ -160,7 +171,7 @@ function itemExpired(item, data, event, context) {
   let combatReached = false;
   const combat = context.combat;
   const start = rule.combatStart;
-  if ( COMBAT_UNITS.has(rule.units) && start && (combat?.id === start.combatId) ) {
+  if ( getCombatUnits().has(rule.units) && start && (combat?.id === start.combatId) ) {
     const round = context.round ?? combat.round;
     const turn = context.turn ?? combat.turn ?? 0;
     let elapsed;

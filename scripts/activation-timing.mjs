@@ -37,26 +37,24 @@ function mutatePendingActivations(change) {
 export function formatGameDuration(seconds) {
   if ( !Number.isFinite(seconds) || seconds < 0 ) throw new Error(localize("ADVANCED_ACTIVITIES.TimingInvalid"));
   let remaining = Math.ceil(seconds);
-  const locale = game.i18n.lang ?? "en";
-  const plural = new Intl.PluralRules(locale);
-  const number = new Intl.NumberFormat(locale);
   const parts = [];
-  for ( const [unit, scale] of [["Day", 86400], ["Hour", 3600], ["Minute", 60], ["Second", 1]] ) {
+  const units = ["day", "hour", "minute", "second"];
+  for ( const unit of units ) {
+    const scale = game.time.calendar.componentsToTime({ [unit]: 1 });
     const value = Math.floor(remaining / scale);
     remaining %= scale;
-    if ( value || (!parts.length && unit === "Second") ) {
-      const form = plural.select(value) === "one" ? "One" : "Other";
-      parts.push(localize(`ADVANCED_ACTIVITIES.Time${unit}${form}`, { value: number.format(value) }));
+    if ( value || (!parts.length && unit === "second") ) {
+      parts.push(dnd5e.utils.formatTime(value, unit));
     }
   }
-  return new Intl.ListFormat(locale, { style: "long", type: "unit" }).format(parts);
+  return new Intl.ListFormat(game.i18n.lang ?? "en", { style: "long", type: "unit" }).format(parts);
 }
 
 export function activationSeconds(activity) {
   const conversion = CONFIG.DND5E.timeUnits?.[activity.activation?.type]?.conversion;
   if ( conversion === undefined ) return null;
   const amount = activity.activation.value ?? 1;
-  const seconds = amount * (conversion * 60);
+  const seconds = dnd5e.utils.convertTime(amount, activity.activation.type, { to: "second" }).value;
   if ( !Number.isFinite(amount) || !Number.isFinite(seconds) || seconds <= 0 ) {
     throw new Error(localize("ADVANCED_ACTIVITIES.TimingInvalid"));
   }

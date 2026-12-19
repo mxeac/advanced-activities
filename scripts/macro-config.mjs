@@ -2,10 +2,6 @@ import { MODULE_ID, isValidLevelRange, localize } from "./module-config.mjs";
 
 export const FLAG_KEY = "macros";
 
-export function getTextEditor() {
-  return foundry.applications?.ux?.TextEditor?.implementation ?? globalThis.TextEditor;
-}
-
 export function getMacroUuids(activity) {
   const stored = activity?.flags?.[MODULE_ID]?.[FLAG_KEY];
   if ( !Array.isArray(stored) ) return [];

@@ -1,6 +1,8 @@
-import { MODULE_ID, createLevelRangeGroup, createSettingsTray, localize } from "./module-config.mjs";
 import {
-  getMacroLevel, getMacroRunMode, getMacroUuids, getTextEditor, renderMacroTooltip, reportMacroError,
+  MODULE_ID, createDocumentIcon, createLevelRangeGroup, createSettingsTray, getDragEventData, localize
+} from "./module-config.mjs";
+import {
+  getMacroLevel, getMacroRunMode, getMacroUuids, renderMacroTooltip, reportMacroError,
   resolveMacro, RUN_MODES, setMacroUuids, updateMacroSetting
 } from "./macro-config.mjs";
 
@@ -178,7 +180,24 @@ async function buildMacroRow(activity, uuid, index, editable, expanded) {
   const details = document.createElement("div");
   details.className = "details flexrow";
 
-  details.append(buildMacroIcon(macro));
+  if ( editable ) {
+    const handle = document.createElement("button");
+    handle.type = "button";
+    handle.className = "unbutton control-button macro-drag-handle";
+    handle.draggable = true;
+    handle.dataset.tooltip = localize("ADVANCED_ACTIVITIES.ActionReorder");
+    handle.setAttribute("aria-label", localize("ADVANCED_ACTIVITIES.ActionReorder"));
+    const grip = document.createElement("i");
+    grip.className = "fa-solid fa-grip-vertical";
+    grip.toggleAttribute("inert", true);
+    handle.append(grip);
+    const controls = document.createElement("div");
+    controls.className = "list-controls flexrow macro-drag-controls";
+    controls.append(handle);
+    details.append(controls);
+  }
+
+  details.append(createDocumentIcon(macro, "Macro"));
 
   if ( macro ) {
     const anchor = macro.toAnchor();
@@ -276,21 +295,6 @@ function buildRunModeGroup(activity, uuid, editable) {
   return group;
 }
 
-function buildMacroIcon(macro) {
-  const img = macro?.img || "icons/svg/dice-target.svg";
-  if ( img.toLowerCase().endsWith(".svg") && customElements.get("dnd5e-icon") ) {
-    const icon = document.createElement("dnd5e-icon");
-    icon.classList.add("gold-icon");
-    icon.setAttribute("src", img);
-    return icon;
-  }
-  const icon = document.createElement("img");
-  icon.classList.add("gold-icon");
-  icon.src = img;
-  icon.alt = macro?.name ?? "";
-  return icon;
-}
-
 function activateRowListeners(activity, list) {
   for ( const button of list.querySelectorAll("button.macro-remove") ) {
     button.addEventListener("click", event => {
@@ -304,6 +308,75 @@ function activateRowListeners(activity, list) {
       setMacroUuids(activity, uuids).catch(reportMacroError);
     });
   }
+
+  let draggedUuid = null;
+  const clearDropTargets = () => {
+    list.querySelectorAll(".macro-row.drop-before, .macro-row.drop-after").forEach(row => {
+      row.classList.remove("drop-before", "drop-after");
+    });
+  };
+  const clearDragState = () => {
+    clearDropTargets();
+    list.querySelector(".macro-row.dragging")?.classList.remove("dragging");
+    list.classList.remove("dragging-macro");
+    draggedUuid = null;
+  };
+  const targetPlacement = (row, clientY) => {
+    const bounds = row.getBoundingClientRect();
+    return clientY < bounds.top + (bounds.height / 2) ? "before" : "after";
+  };
+
+  list.addEventListener("dragstart", event => {
+    const handle = event.target.closest?.(".macro-drag-handle");
+    const row = handle?.closest(".macro-row");
+    if ( !row?.dataset.uuid || !event.dataTransfer ) return;
+    event.stopPropagation();
+    draggedUuid = row.dataset.uuid;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", draggedUuid);
+    event.dataTransfer.setDragImage(row, 12, row.offsetHeight / 2);
+    row.classList.add("dragging");
+    list.classList.add("dragging-macro");
+  });
+
+  list.addEventListener("dragover", event => {
+    const row = event.target.closest?.(".macro-row");
+    if ( !draggedUuid || !row || row.dataset.uuid === draggedUuid ) {
+      clearDropTargets();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if ( event.dataTransfer ) event.dataTransfer.dropEffect = "move";
+    clearDropTargets();
+    row.classList.add(`drop-${targetPlacement(row, event.clientY)}`);
+  });
+
+  list.addEventListener("drop", event => {
+    const row = event.target.closest?.(".macro-row");
+    if ( !draggedUuid || !row || row.dataset.uuid === draggedUuid ) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const sourceUuid = draggedUuid;
+    const targetUuid = row.dataset.uuid;
+    const placement = targetPlacement(row, event.clientY);
+    clearDragState();
+
+    const uuids = getMacroUuids(activity);
+    const sourceIndex = uuids.indexOf(sourceUuid);
+    if ( sourceIndex < 0 || !targetUuid ) return;
+    uuids.splice(sourceIndex, 1);
+    const targetIndex = uuids.indexOf(targetUuid);
+    if ( targetIndex < 0 ) return;
+    uuids.splice(targetIndex + (placement === "after" ? 1 : 0), 0, sourceUuid);
+    setMacroUuids(activity, uuids).catch(reportMacroError);
+  });
+
+  list.addEventListener("dragend", clearDragState);
+  list.addEventListener("dragleave", event => {
+    if ( !list.contains(event.relatedTarget) ) clearDropTargets();
+  });
 }
 
 function activateDropArea(activity, dropArea) {
@@ -330,7 +403,7 @@ function activateDropArea(activity, dropArea) {
 async function handleMacroDrop(activity, event) {
   let data;
   try {
-    data = getTextEditor().getDragEventData(event);
+    data = getDragEventData(event);
   } catch {
     data = null;
   }

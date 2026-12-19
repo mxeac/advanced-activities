@@ -5,6 +5,26 @@ export function localize(key, data) {
   return data ? game.i18n.format(key, data) : game.i18n.localize(key);
 }
 
+export function getDragEventData(event) {
+  return foundry.applications.ux.TextEditor.implementation.getDragEventData(event);
+}
+
+export function createDocumentIcon(source, documentType) {
+  const icon = source?.img || CONFIG[documentType]?.documentClass?.DEFAULT_ICON;
+  if ( icon?.toLowerCase().endsWith(".svg") && customElements.get("dnd5e-icon") ) {
+    const element = document.createElement("dnd5e-icon");
+    element.classList.add("gold-icon");
+    element.setAttribute("src", icon);
+    element.setAttribute("alt", source?.name ?? "");
+    return element;
+  }
+  const element = document.createElement("img");
+  element.classList.add("gold-icon");
+  element.src = icon;
+  element.alt = source?.name ?? "";
+  return element;
+}
+
 export function isValidLevelRange({ min, max }) {
   return [min, max].every(value => value === null || (Number.isSafeInteger(value) && value >= 0))
     && !(min !== null && max !== null && min > max);
